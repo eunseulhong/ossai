@@ -1,0 +1,148 @@
+name: Issue Gate
+run-name: "Issue Gate · ${{ github.event_name == 'issues' && 'Issue' || 'PR' }} #${{ github.event.issue.number || github.event.pull_request.number }}"
+
+on:
+  issues:
+    types: [opened, edited]
+  pull_request_target:
+    types: [opened, reopened, edited]
+
+permissions: {}
+
+jobs:
+  classify:
+    name: Inspect and classify
+    if: github.event_name == 'issues' || github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # On pull_request_target this is the trusted base commit.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Prepare the Horizon input detector
+        id: guard
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          guard="$RUNNER_TEMP/issue-gate-guard"
+          mkdir -p "$guard" "$RUNNER_TEMP/issue-gate"
+          python3 -m venv "$guard/venv"
+          "$guard/venv/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-guard.txt
+          python3 -B horizon_guard.py "$guard/models"
+          printf 'python-path=%s\n' "$guard/venv/bin/python" >> "$GITHUB_OUTPUT"
+
+      - name: Start the local model
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          engine="$RUNNER_TEMP/issue-gate-model"
+          mkdir -p "$engine" "$RUNNER_TEMP/issue-gate"
+          cd "$engine"
+
+          curl -fsSL --retry 2 --max-time 120 --retry-max-time 180 -o llama.tar.gz \
+            'https://github.com/ggml-org/llama.cpp/releases/download/b12811/llama-b12811-bin-ubuntu-x64.tar.gz'
+          echo 'd6129b610ad889c80545177a462f49b7960fbddecccdb82a176150a9f0cfede0  llama.tar.gz' | sha256sum -c
+          tar -xzf llama.tar.gz
+
+          curl -fsSL --retry 2 --max-time 120 --retry-max-time 180 -o model.gguf \
+            'https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf?download=true'
+          echo '9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031  model.gguf' | sha256sum -c
+
+          nohup ./llama-b12811/llama-server -m model.gguf --host 127.0.0.1 --port 18080 \
+            --ctx-size 8192 --threads 4 --parallel 1 --no-ui > server.log 2>&1 < /dev/null &
+          server_pid=$!
+          for attempt in {1..45}; do
+            if curl -fsS --max-time 2 'http://127.0.0.1:18080/health' >/dev/null 2>&1; then
+              exit 0
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          echo 'The local model did not become ready.' >&2
+          exit 1
+
+      - name: Prepare the label proposal
+        uses: ./
+        with:
+          mode: classify
+          result-path: ${{ runner.temp }}/issue-gate/plan.json
+          policy-path: ${{ github.workspace }}/.github/issue-gate-policy.json
+          guard-model-dir: ${{ runner.temp }}/issue-gate-guard/models
+          python-path: ${{ steps.guard.outputs.python-path || 'python3' }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: issue-gate-plan
+          path: ${{ runner.temp }}/issue-gate/plan.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  apply-issue:
+    name: Validate and apply issue label
+    if: ${{ !cancelled() && github.event_name == 'issues' }}
+    needs: classify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps: &apply-label-steps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        id: download-plan
+        if: needs.classify.result == 'success'
+        continue-on-error: true
+        with:
+          name: issue-gate-plan
+          path: ${{ runner.temp }}/issue-gate
+
+      - name: Check the event target and apply approved labels
+        uses: ./
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GATE_PLAN_DOWNLOAD_OUTCOME: ${{ steps.download-plan.outcome }}
+        with:
+          mode: apply
+          result-path: ${{ steps.download-plan.outcome == 'success' && format('{0}/issue-gate/plan.json', runner.temp) || '/dev/null' }}
+          policy-path: ${{ github.workspace }}/.github/issue-gate-policy.json
+          audit-path: ${{ runner.temp }}/issue-gate-audit/decision.json
+
+      - name: Publish the final Issue Gate decision
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: issue-gate-decision-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/issue-gate-audit/decision.json
+          if-no-files-found: error
+
+      - name: Report failed proposal download
+        if: ${{ !cancelled() && steps.download-plan.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo '::error::Issue Gate could not download the classification proposal.'
+          exit 1
+
+  apply-pr:
+    name: Validate and apply PR label
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == github.event.repository.default_branch }}
+    needs: classify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps: *apply-label-steps

@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "guard_review_threshold": 0.5,
+  "allowed_labels": ["bug", "enhancement", "question"]
+}

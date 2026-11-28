@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Issue Gate</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <h1>
+        <a id="repository-link" class="repository-link" target="_blank" rel="noopener noreferrer">
+          <span id="repository-name">저장소</span><span class="repository-arrow" aria-hidden="true">↗</span>
+        </a>
+      </h1>
+      <div class="utilities">
+        <button id="switch-view" class="view-toggle" type="button" aria-controls="map list-tools inbox">목록</button>
+        <button id="refresh" class="refresh" type="button" aria-label="새로고침" title="새로고침">↻</button>
+      </div>
+    </header>
+    <p id="connection" class="connection" role="status" hidden></p>
+
+    <section id="explorer" class="explorer" aria-label="저장소 항목 탐색">
+      <div id="list-tools" class="list-tools" hidden>
+        <label class="search-field">
+          <span class="sr-only">제보 또는 수정 요청 검색</span>
+          <input id="search" type="search" placeholder="제목 또는 번호" aria-controls="inbox">
+        </label>
+        <div class="list-filters">
+          <div class="repository-tabs" role="group" aria-label="항목 유형">
+            <button type="button" data-kind="all" aria-pressed="true" aria-controls="inbox">전체</button>
+            <button type="button" data-kind="Issue" aria-pressed="false" aria-controls="inbox">제보</button>
+            <button type="button" data-kind="PR" aria-pressed="false" aria-controls="inbox">수정 요청</button>
+          </div>
+          <select id="status-filter" aria-label="판정 상태" aria-controls="inbox">
+            <option value="all">전체 상태</option>
+            <option value="review">확인 필요</option>
+            <option value="applied">자동 처리</option>
+            <option value="historical">이전 검사</option>
+            <option value="unchecked">미검사</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="map" class="map" aria-label="저장소 관계 지도" hidden>
+        <canvas id="map-lines" aria-hidden="true"></canvas>
+        <button id="map-root" class="map-root" type="button" aria-label="모든 항목 보기">
+          <strong id="map-count"></strong>
+          <span>저장소</span>
+        </button>
+        <div id="map-nodes"></div>
+      </div>
+      <ul id="inbox" class="inbox" aria-label="검토 항목 목록" hidden></ul>
+      <p id="empty-list" class="empty-list" role="status">불러오는 중…</p>
+
+      <div id="map-footer" class="map-footer" hidden>
+        <ul id="status-legend" class="status-legend" aria-label="판정 아이콘 안내" hidden></ul>
+        <div class="map-tools">
+          <button id="reset-filters" class="reset-filters" type="button" hidden>필터 초기화</button>
+          <div id="map-pager" class="map-pager" aria-label="지도 페이지" hidden>
+            <button id="map-prev" type="button" aria-label="이전 지도 페이지">‹</button>
+            <span id="map-page" aria-live="polite"></span>
+            <button id="map-next" type="button" aria-label="다음 지도 페이지">›</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+      <section id="detail-panel" class="detail-panel" aria-labelledby="item-title" hidden>
+        <article id="detail">
+          <div class="glance">
+            <header class="detail-header">
+              <span id="item-key"></span>
+              <h2 id="item-title" aria-live="polite" tabindex="-1"></h2>
+            </header>
+            <div class="glance-verdict">
+              <span id="item-status" class="status"></span>
+              <p id="item-summary"></p>
+            </div>
+            <div class="glance-actions">
+              <button id="toggle-detail" type="button" aria-expanded="false" aria-controls="review-body">자세히</button>
+              <button id="close-detail" class="close-detail" type="button" aria-label="상세 닫기" title="상세 닫기">×</button>
+            </div>
+          </div>
+
+          <div id="detail-content" class="detail-content" hidden>
+            <div id="review-body" class="review-body" hidden>
+              <section class="decision-section" aria-label="보안 판정 근거">
+                <p id="item-reason"></p>
+                <dl class="decision">
+                  <div id="location-row" hidden><dt>탐지 위치</dt><dd id="item-location"></dd></div>
+                  <div id="result-row" hidden><dt>자동화 결과</dt><dd id="item-result"></dd></div>
+                  <div id="labels-row" hidden><dt>GitHub 라벨</dt><dd id="item-labels"></dd></div>
+                  <div id="policy-row" hidden><dt>적용 정책</dt><dd id="item-policy"></dd></div>
+                  <div id="runtime-row" hidden><dt>마지막 검사</dt><dd id="item-runtime"></dd></div>
+                </dl>
+              </section>
+              <div class="links">
+                <a id="item-source" target="_blank" rel="noopener noreferrer">GitHub 원본 <span aria-hidden="true">↗</span></a>
+                <a id="run-source" target="_blank" rel="noopener noreferrer" hidden>실행 기록 <span aria-hidden="true">↗</span></a>
+              </div>
+              <details class="details-section">
+                <summary>제출한 내용</summary>
+                <p id="item-body" class="description"></p>
+              </details>
+              <details id="history" class="details-section history">
+                <summary>이전 검사 이력</summary>
+                <p id="history-status" class="secondary-text" role="status"></p>
+                <ol id="history-list"></ol>
+              </details>
+            </div>
+
+            <aside id="pr-context" class="pr-context" aria-label="수정 요청의 작성자 정보" hidden>
+              <section class="context-section" aria-labelledby="contributor-score-title">
+                <h3 id="contributor-score-title">기여자 신뢰 점수</h3>
+                <p id="contributor-score-status" class="secondary-text" role="status"></p>
+                <div id="contributor-score-content" hidden>
+                  <div class="score-headline">
+                    <a id="contributor-profile" target="_blank" rel="noopener noreferrer"></a>
+                    <p><strong id="contributor-score-value"></strong><span id="contributor-score-maximum"></span></p>
+                  </div>
+                  <meter id="contributor-score-meter" class="score-meter" min="0" max="100" value="0" aria-label="기여자 신뢰 점수"></meter>
+                  <dl id="contributor-score-breakdown" class="score-breakdown"></dl>
+                  <details class="score-method">
+                    <summary>점수 기준</summary>
+                    <p id="contributor-score-method" class="secondary-text"></p>
+                  </details>
+                </div>
+              </section>
+              <section id="contributions" class="context-section contributions" aria-labelledby="contribution-title" hidden>
+                <div class="contribution-overview">
+                  <h3 id="contribution-title">관련 기여 이력</h3>
+                  <div id="contribution-total" class="contribution-total" hidden><strong id="contribution-count"></strong>건</div>
+                </div>
+                <p id="contribution-summary" class="secondary-text" role="status"></p>
+                <ul id="contribution-links" hidden></ul>
+                <p id="contribution-scope" hidden></p>
+              </section>
+            </aside>
+          </div>
+        </article>
+      </section>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

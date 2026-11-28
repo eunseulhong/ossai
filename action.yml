@@ -1,0 +1,50 @@
+name: Issue Gate
+description: Screen issue or pull request text and apply an approved label to it
+inputs:
+  mode:
+    description: Use classify in the model job or apply in the write job
+    required: true
+  result-path:
+    description: Path to the JSON proposal passed between jobs
+    required: true
+  model-port:
+    description: Loopback port of the llama.cpp server in the classify job
+    default: '18080'
+  guard-model-dir:
+    description: Directory with the pinned Horizon tokenizer and ONNX model for input screening
+    default: ''
+  policy-path:
+    description: Policy JSON from the trusted checkout, used in both jobs
+    default: ''
+  audit-path:
+    description: Final decision JSON written by apply
+    default: ''
+  python-path:
+    description: Python executable for the classify job, including its optional detector dependencies
+    default: python3
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GATE_ACTION_PATH: ${{ github.action_path }}
+        GATE_MODE: ${{ inputs.mode }}
+        GATE_RESULT: ${{ inputs.result-path }}
+        GATE_PORT: ${{ inputs.model-port }}
+        GATE_GUARD_MODEL_DIR: ${{ inputs.guard-model-dir }}
+        GATE_POLICY_PATH: ${{ inputs.policy-path }}
+        GATE_AUDIT_PATH: ${{ inputs.audit-path }}
+        GATE_PYTHON: ${{ inputs.python-path }}
+      run: |
+        case "$GATE_MODE" in
+          classify)
+            "$GATE_PYTHON" -B "$GATE_ACTION_PATH/gate_cli.py" classify --result "$GATE_RESULT" --port "$GATE_PORT"
+            ;;
+          apply)
+            python3 -B "$GATE_ACTION_PATH/gate_cli.py" apply --result "$GATE_RESULT"
+            ;;
+          *)
+            echo 'Issue Gate mode must be classify or apply.' >&2
+            exit 2
+            ;;
+        esac
