@@ -1,7 +1,4 @@
-
-[Uploading Issue_Gate_해커톤.pdf…]()
-
-
+[Issue_Gate_해커톤.pdf](https://github.com/user-attachments/files/35535845/Issue_Gate_.pdf)
 
 # Issue Gate
 
