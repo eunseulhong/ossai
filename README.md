@@ -1,7 +1,7 @@
 
 [Issue_Gate_발표.pdf](https://github.com/user-attachments/files/35535679/Issue_Gate_.pdf)
 
-https://github.com/eunseulhong/ossai/blob/main/구현.mp4
+
 # Issue Gate
 
 GitHub Issue와 PR을 읽는 AI 자동화 앞에서 외부 입력을 검사하고, 허용된 라벨 작업만 수행하는 해커톤 프로젝트입니다. 정상 입력은 `bug`, `enhancement`, `question`으로 분류합니다. 숨은 문자나 프롬프트 인젝션이 의심되는 입력은 검토 대상으로 남겨 자동 작업에 전달하지 않습니다.
